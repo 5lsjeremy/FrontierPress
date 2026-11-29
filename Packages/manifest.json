@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "com.5lightstudio.wilds.resonance": "file:C:/Users/jmatt/source/QslEntityIntegration/Packages/com.5lightstudio.wilds.resonance",
     "com.unity.ai.assistant": "2.22.0-pre.2",
     "com.unity.ai.inference": "2.6.1",
     "com.unity.collab-proxy": "2.13.6",
