@@ -3,6 +3,10 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using FrontierPress.Processing;
+using FrontierPress.World;
+using FrontierPress.Persistence;
+using FrontierPress.Content;
 using WildsEngine.Core.Abstractions;
 using WildsEngine.Discoveries.Abstractions;
 using WildsEngine.Discoveries.Base;
@@ -27,111 +31,6 @@ namespace FrontierPress
         public bool ReceiveDiscovery(IDiscovery discovery)
         {
             return AddDiscovery(discovery);
-        }
-    }
-
-    public abstract class FrontierSource
-    {
-        protected FrontierSource(
-            string slug,
-            string displayName,
-            string location)
-        {
-            Slug = slug;
-            DisplayName = displayName;
-            Location = location;
-        }
-
-        public string Slug { get; }
-
-        public string DisplayName { get; }
-
-        public string Location { get; }
-    }
-
-    public sealed class BartenderSource : FrontierSource
-    {
-        public BartenderSource(
-            string slug,
-            string displayName,
-            string location,
-            string venue)
-            : base(
-                slug,
-                displayName,
-                location)
-        {
-            Venue = venue;
-        }
-
-        public string Venue { get; }
-
-        public BartenderStatement GiveStatement()
-        {
-            return new BartenderStatement(
-                DisplayName,
-                Location,
-                Venue,
-                "Silas Crowe",
-                "A visitor called himself Silas Crowe.");
-        }
-    }
-
-    public sealed class StableKeeperSource : FrontierSource
-    {
-        public StableKeeperSource(
-            string slug,
-            string displayName,
-            string location,
-            string stable)
-            : base(
-                slug,
-                displayName,
-                location)
-        {
-            Stable = stable;
-        }
-
-        public string Stable { get; }
-
-        public StableObservation GiveObservation()
-        {
-            return new StableObservation(
-                DisplayName,
-                Location,
-                Stable,
-                3,
-                "north",
-                "Three riders exchanged horses and departed north before dawn.");
-        }
-    }
-
-    public sealed class StationAgentSource : FrontierSource
-    {
-        public StationAgentSource(
-            string slug,
-            string displayName,
-            string location,
-            string station)
-            : base(
-                slug,
-                displayName,
-                location)
-        {
-            Station = station;
-        }
-
-        public string Station { get; }
-
-        public StationObservation GiveObservation()
-        {
-            return new StationObservation(
-                DisplayName,
-                Location,
-                Station,
-                3,
-                "south",
-                "Three riders boarded the southbound train before dawn.");
         }
     }
 
@@ -399,7 +298,8 @@ namespace FrontierPress
         }
     }
 
-    public sealed class FrontierPressFirstStory : MonoBehaviour
+    public sealed class FrontierPressFirstStory :
+        FrontierContentOrchestratorBase
     {
         private readonly BartenderStatementProof _bartenderProof =
             new BartenderStatementProof();
@@ -409,6 +309,13 @@ namespace FrontierPress
 
         private readonly StationObservationProof _stationProof =
             new StationObservationProof();
+
+
+        private IConsumerProcessingHandle _bartenderHandle = null!;
+
+        private IConsumerProcessingHandle _stableKeeperHandle = null!;
+
+        private IConsumerProcessingHandle _stationAgentHandle = null!;
 
         private Discovery _croweStory = null!;
 
@@ -435,6 +342,69 @@ namespace FrontierPress
         public StableKeeperSource StableKeeper { get; private set; } = null!;
 
         public StationAgentSource StationAgent { get; private set; } = null!;
+
+        public bool WorldReady =>
+            IsContentReady;
+
+        public int ProcessingTimelineMoments =>
+            TimelineMomentCount;
+
+        public int ProcessingEpochTimelines =>
+            EpochTimelineCount;
+
+        public bool ProcessingReady =>
+            IsContentReady &&
+            _bartenderHandle != null &&
+            _stableKeeperHandle != null &&
+            _stationAgentHandle != null;
+
+        public bool ProcessingProbeComplete { get; private set; }
+
+        public bool AsymmetricStateProbeComplete { get; private set; }
+
+        public bool PersistenceRoundTripComplete { get; private set; }
+
+        public string SilasPressure =>
+            ProcessingReady
+                ? Processing.ReadAttached(
+                    _bartenderHandle,
+                    "Pressure")
+                : "not attached";
+
+        public string SilasFear =>
+            ProcessingReady
+                ? Processing.ReadAttached(
+                    _bartenderHandle,
+                    "Fear")
+                : "not attached";
+
+        public string ClaraPressure =>
+            ProcessingReady
+                ? Processing.ReadAttached(
+                    _stableKeeperHandle,
+                    "Pressure")
+                : "not attached";
+
+        public string ClaraFear =>
+            ProcessingReady
+                ? Processing.ReadAttached(
+                    _stableKeeperHandle,
+                    "Fear")
+                : "not attached";
+
+        public string EliasPressure =>
+            ProcessingReady
+                ? Processing.ReadAttached(
+                    _stationAgentHandle,
+                    "Pressure")
+                : "not attached";
+
+        public string EliasFear =>
+            ProcessingReady
+                ? Processing.ReadAttached(
+                    _stationAgentHandle,
+                    "Fear")
+                : "not attached";
 
         public bool StoryAvailable =>
             _croweStory != null &&
@@ -511,10 +481,6 @@ namespace FrontierPress
             }
         }
 
-        private void Awake()
-        {
-            Initialize();
-        }
 
         public void InterviewBartender()
         {
@@ -844,7 +810,413 @@ namespace FrontierPress
                 $"Competing: {_narrativeEvaluation.HasCompetingNarratives}");
         }
 
-        private void Initialize()
+        public async void RunAsymmetricStateProbe()
+        {
+            if (!ProcessingReady ||
+                AsymmetricStateProbeComplete)
+            {
+                return;
+            }
+
+            try
+            {
+                var timelineBaseline =
+                    TimelineMomentCount;
+
+                var silasAttached =
+                    Processing.Attach(
+                        _bartenderHandle,
+                        new Dictionary<string, object?>
+                        {
+                            { "Pressure", 20.0 }
+                        });
+
+                var claraAttached =
+                    Processing.Attach(
+                        _stableKeeperHandle,
+                        new Dictionary<string, object?>
+                        {
+                            { "Pressure", 70.0 },
+                            { "Fear", 40.0 }
+                        });
+
+                if (!silasAttached ||
+                    !claraAttached)
+                {
+                    throw new InvalidOperationException(
+                        "Expected asymmetric runtime vocabulary could not be queued.");
+                }
+
+                if (Processing.IsQueued(
+                        _stationAgentHandle,
+                        "Pressure") ||
+                    Processing.IsQueued(
+                        _stationAgentHandle,
+                        "Fear"))
+                {
+                    throw new InvalidOperationException(
+                        "Elias received runtime vocabulary implicitly.");
+                }
+
+                var silasMoment =
+                    await Processing.ExecuteAsync(
+                        _bartenderHandle,
+                        "silas.Pressure = silas.Pressure + 5");
+
+                VerifyCompletedMoment(
+                    silasMoment,
+                    timelineBaseline + 1,
+                    "Silas Pressure");
+
+                var claraMoment =
+                    await Processing.ExecuteAsync(
+                        _stableKeeperHandle,
+                        "clara.Pressure = clara.Pressure + 5");
+
+                VerifyCompletedMoment(
+                    claraMoment,
+                    timelineBaseline + 2,
+                    "Clara Pressure");
+
+                var claraFearMoment =
+                    await Processing.ExecuteAsync(
+                        _stableKeeperHandle,
+                        "clara.Fear = clara.Fear + 10");
+
+                VerifyCompletedMoment(
+                    claraFearMoment,
+                    timelineBaseline + 3,
+                    "Clara Fear");
+
+                var silasFearMoment =
+                    await Processing.ExecuteAsync(
+                        _bartenderHandle,
+                        "silas.Fear");
+
+                if (silasFearMoment.Exception == null)
+                {
+                    throw new InvalidOperationException(
+                        "Silas unexpectedly resolved Fear without native or attached vocabulary.");
+                }
+
+                if (TimelineMomentCount !=
+                    timelineBaseline + 4)
+                {
+                    throw new InvalidOperationException(
+                        "Silas missing-state failure was not recorded as the fourth Moment.");
+                }
+
+                if (Processing.IsAttached(
+                        _bartenderHandle,
+                        "Fear"))
+                {
+                    throw new InvalidOperationException(
+                        "Failed QSL processing invented Fear for Silas.");
+                }
+
+                if (Processing.IsAttached(
+                        _stationAgentHandle,
+                        "Pressure") ||
+                    Processing.IsAttached(
+                        _stationAgentHandle,
+                        "Fear"))
+                {
+                    throw new InvalidOperationException(
+                        "Elias received attached state from another character.");
+                }
+
+                AsymmetricStateProbeComplete =
+                    true;
+
+                Debug.Log(
+                    "[FrontierPress FP-06C2 ASYMMETRY PASS] " +
+                    $"Silas Pressure: {SilasPressure} | " +
+                    $"Silas Fear: {SilasFear} | " +
+                    $"Clara Pressure: {ClaraPressure} | " +
+                    $"Clara Fear: {ClaraFear} | " +
+                    $"Elias Pressure: {EliasPressure} | " +
+                    $"Elias Fear: {EliasFear} | " +
+                    $"Added moments: 4 | " +
+                    $"Timeline total: {TimelineMomentCount}");
+
+                await FrontierWorldDiskRoundTripProof.RunAsync(
+                    World,
+                    StableKeeper);
+
+                PersistenceRoundTripComplete =
+                    true;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(
+                    exception);
+            }
+        }
+
+        private void VerifyCompletedMoment(
+            IMoment moment,
+            int expectedTimelineCount,
+            string label)
+        {
+            if (moment == null)
+            {
+                throw new InvalidOperationException(
+                    $"{label} returned no Wilds Moment.");
+            }
+
+            if (moment.Exception != null)
+            {
+                throw new InvalidOperationException(
+                    $"{label} processing failed.",
+                    moment.Exception);
+            }
+
+            if (TimelineMomentCount !=
+                expectedTimelineCount)
+            {
+                throw new InvalidOperationException(
+                    $"{label} expected Timeline count " +
+                    $"{expectedTimelineCount} but observed " +
+                    $"{TimelineMomentCount}.");
+            }
+
+            Debug.Log(
+                "[FrontierPress FP-06C2 MOMENT] " +
+                $"{label} | " +
+                $"Outcome: {moment.Outcome} | " +
+                $"Result: {moment.Result ?? "(null)"} | " +
+                $"Moment: {moment.Id} | " +
+                $"Timeline: {TimelineMomentCount}");
+        }
+        public async void RunCharacterProcessingProbe()
+        {
+            if (!ProcessingReady ||
+                ProcessingProbeComplete)
+            {
+                return;
+            }
+
+            try
+            {
+                var timelineBaseline =
+                    TimelineMomentCount;
+
+                await VerifyNativeCharacterRead(
+                    _bartenderHandle,
+                    "silas.DisplayName",
+                    Bartender.DisplayName,
+                    timelineBaseline + 1,
+                    "Silas");
+
+                await VerifyNativeCharacterRead(
+                    _stableKeeperHandle,
+                    "clara.DisplayName",
+                    StableKeeper.DisplayName,
+                    timelineBaseline + 2,
+                    "Clara");
+
+                await VerifyNativeCharacterRead(
+                    _stationAgentHandle,
+                    "elias.DisplayName",
+                    StationAgent.DisplayName,
+                    timelineBaseline + 3,
+                    "Elias");
+
+                ProcessingProbeComplete =
+                    true;
+
+                Debug.Log(
+                    "[FrontierPress FP-06C1 PROCESSING PASS] " +
+                    $"Added moments: 3 | " +
+                    $"Timeline total: {TimelineMomentCount} | " +
+                    $"Epoch timelines: {Processing.EpochTimelineCount}");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(
+                    exception);
+            }
+        }
+
+        private async System.Threading.Tasks.Task VerifyNativeCharacterRead(
+            IConsumerProcessingHandle handle,
+            string source,
+            string expected,
+            int expectedTimelineCount,
+            string label)
+        {
+            var moment =
+                await Processing.ExecuteAsync(
+                    handle,
+                    source);
+
+            if (moment == null)
+            {
+                throw new InvalidOperationException(
+                    $"{label} processing returned no Wilds Moment.");
+            }
+
+            if (moment.Exception != null)
+            {
+                throw new InvalidOperationException(
+                    $"{label} processing failed.",
+                    moment.Exception);
+            }
+
+            var actual =
+                moment.Result?.ToString()
+                ?? string.Empty;
+
+            if (!string.Equals(
+                    actual,
+                    expected,
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"{label} native read returned '{actual}' " +
+                    $"instead of '{expected}'.");
+            }
+
+            if (TimelineMomentCount !=
+                expectedTimelineCount)
+            {
+                throw new InvalidOperationException(
+                    $"{label} expected Timeline count " +
+                    $"{expectedTimelineCount} but observed " +
+                    $"{TimelineMomentCount}.");
+            }
+
+            Debug.Log(
+                "[FrontierPress FP-06C1 PROCESSING] " +
+                $"{label} | " +
+                $"Binding: {handle.BindingName} | " +
+                $"Result: {actual} | " +
+                $"Moment: {moment.Id} | " +
+                $"Outcome: {moment.Outcome} | " +
+                $"Timeline: {TimelineMomentCount}");
+        }
+        protected override void RegisterContent()
+        {
+            var timelineBaseline =
+                TimelineMomentCount;
+
+            _bartenderHandle =
+                BindConsumer(
+                    Bartender,
+                    "silas",
+                    nameof(BartenderSource));
+
+            _stableKeeperHandle =
+                BindConsumer(
+                    StableKeeper,
+                    "clara",
+                    nameof(StableKeeperSource));
+
+            _stationAgentHandle =
+                BindConsumer(
+                    StationAgent,
+                    "elias",
+                    nameof(StationAgentSource));
+
+            VerifyProcessingBindings(
+                timelineBaseline);
+
+            Debug.Log(
+                "[FrontierPress WORLD STORY READY] " +
+                $"Objects: {WorldObjectCount} | " +
+                $"Timeline moments: {TimelineMomentCount} | " +
+                $"Epoch timelines: {EpochTimelineCount}");
+        }
+        private void VerifyProcessingBindings(
+            int timelineBaseline)
+        {
+            if (!ReferenceEquals(
+                    _bartenderHandle.Consumer,
+                    Bartender))
+            {
+                throw new InvalidOperationException(
+                    "Silas processing handle lost the exact bartender object.");
+            }
+
+            if (!ReferenceEquals(
+                    _stableKeeperHandle.Consumer,
+                    StableKeeper))
+            {
+                throw new InvalidOperationException(
+                    "Clara processing handle lost the exact stable keeper object.");
+            }
+
+            if (!ReferenceEquals(
+                    _stationAgentHandle.Consumer,
+                    StationAgent))
+            {
+                throw new InvalidOperationException(
+                    "Elias processing handle lost the exact station agent object.");
+            }
+
+            if (ReferenceEquals(
+                    _bartenderHandle,
+                    _stableKeeperHandle) ||
+                ReferenceEquals(
+                    _bartenderHandle,
+                    _stationAgentHandle) ||
+                ReferenceEquals(
+                    _stableKeeperHandle,
+                    _stationAgentHandle))
+            {
+                throw new InvalidOperationException(
+                    "Different Red Creek characters unexpectedly share a processing handle.");
+            }
+
+            VerifyRetrievedHandle(
+                Bartender,
+                _bartenderHandle,
+                "Silas");
+
+            VerifyRetrievedHandle(
+                StableKeeper,
+                _stableKeeperHandle,
+                "Clara");
+
+            VerifyRetrievedHandle(
+                StationAgent,
+                _stationAgentHandle,
+                "Elias");
+
+            if (TimelineMomentCount !=
+                timelineBaseline)
+            {
+                throw new InvalidOperationException(
+                    "Binding characters unexpectedly changed the persistent " +
+                    "world Timeline.");
+            }
+
+            Debug.Log(
+                "[FrontierPress FP-06C1 BINDING] " +
+                $"Silas {Bartender.Id} -> {_bartenderHandle.BindingName} | " +
+                $"Clara {StableKeeper.Id} -> {_stableKeeperHandle.BindingName} | " +
+                $"Elias {StationAgent.Id} -> {_stationAgentHandle.BindingName} | " +
+                $"Timeline moments: {TimelineMomentCount}");
+        }
+
+        private void VerifyRetrievedHandle(
+            object consumer,
+            IConsumerProcessingHandle expected,
+            string label)
+        {
+            if (!Processing.TryGetHandle(
+                    consumer,
+                    out var retrieved) ||
+                retrieved == null ||
+                !ReferenceEquals(
+                    retrieved,
+                    expected))
+            {
+                throw new InvalidOperationException(
+                    $"{label} processing handle could not be retrieved by exact consumer.");
+            }
+        }
+        protected override void CreateContent()
         {
             Reporter =
                 new ReporterKnowledge(
@@ -877,6 +1249,18 @@ namespace FrontierPress
                     2,
                     "Possible Crowe party departed Red Creek northbound",
                     "red-creek-crowe-northbound-story");
+        }
+
+        protected override void ConfigureContent()
+        {
+            ProcessingProbeComplete =
+                false;
+
+            AsymmetricStateProbeComplete =
+                false;
+
+            PersistenceRoundTripComplete =
+                false;
 
             _bartenderInterviewed =
                 false;

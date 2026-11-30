@@ -17,6 +17,8 @@ namespace FrontierPress
         private Button _stableButton = null!;
 
         private Button _stationButton = null!;
+        private Button _processingProbeButton = null!;
+        private Button _asymmetryProbeButton = null!;
 
         private void Awake()
         {
@@ -166,6 +168,26 @@ namespace FrontierPress
 
             page.Add(_stationButton);
 
+            _asymmetryProbeButton =
+                CreateSourceButton(
+                    "VERIFY ASYMMETRIC RUNTIME STATE");
+
+            _asymmetryProbeButton.clicked +=
+                OnAsymmetryProbeClicked;
+
+            page.Add(
+                _asymmetryProbeButton);
+
+            _processingProbeButton =
+                CreateSourceButton(
+                    "VERIFY RESONANCE CHARACTER PROCESSING");
+
+            _processingProbeButton.clicked +=
+                OnProcessingProbeClicked;
+
+            page.Add(
+                _processingProbeButton);
+
             var hint =
                 new Label(
                     "Every source contributes only what that source actually knows.");
@@ -214,6 +236,17 @@ namespace FrontierPress
             Refresh();
         }
 
+        private void OnAsymmetryProbeClicked()
+        {
+            _story.RunAsymmetricStateProbe();
+            Refresh();
+        }
+
+        private void OnProcessingProbeClicked()
+        {
+            _story.RunCharacterProcessingProbe();
+            Refresh();
+        }
         private void Refresh()
         {
             _status.text =
@@ -250,6 +283,24 @@ namespace FrontierPress
 
             _stationButton.SetEnabled(
                 !_story.StationAgentInterviewed);
+
+            _asymmetryProbeButton.text =
+                _story.AsymmetricStateProbeComplete
+                    ? $"ASYMMETRY VERIFIED  ·  TIMELINE {_story.ProcessingTimelineMoments}"
+                    : "VERIFY ASYMMETRIC RUNTIME STATE";
+
+            _asymmetryProbeButton.SetEnabled(
+                _story.ProcessingReady &&
+                !_story.AsymmetricStateProbeComplete);
+
+            _processingProbeButton.text =
+                _story.ProcessingProbeComplete
+                    ? $"RESONANCE PROCESSING VERIFIED  ·  TIMELINE {_story.ProcessingTimelineMoments}"
+                    : "VERIFY RESONANCE CHARACTER PROCESSING";
+
+            _processingProbeButton.SetEnabled(
+                _story.ProcessingReady &&
+                !_story.ProcessingProbeComplete);
 
             _status.style.color =
                 _story.StoryStatus switch
